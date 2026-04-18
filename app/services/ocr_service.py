@@ -4,7 +4,10 @@ Handles model initialization and text extraction from images.
 """
 
 import logging
+import os
+from functools import wraps
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image
 from chandra.model import InferenceManager
@@ -13,6 +16,59 @@ from chandra.model.schema import BatchInputItem
 from app.config import settings
 
 logger = logging.getLogger("chandra_api")
+
+# ── Directory for disk-offloaded model weights ────────────
+OFFLOAD_DIR = Path(os.getenv("OFFLOAD_FOLDER", "./offload"))
+
+
+def _patch_hf_load_model() -> None:
+    """
+    Monkey-patch chandra's HF load_model to include offload_folder.
+
+    When the model is too large for available GPU VRAM, HuggingFace's
+    device_map="auto" will offload some weights to disk, which requires
+    an explicit offload_folder path.
+    """
+    try:
+        import chandra.model.hf as hf_module
+    except ImportError:
+        return
+
+    original_load = hf_module.load_model
+
+    @wraps(original_load)
+    def _patched_load_model():
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        hf_settings = hf_module.settings
+
+        device_map = "auto"
+        if hf_settings.TORCH_DEVICE:
+            device_map = {"": hf_settings.TORCH_DEVICE}
+
+        kwargs = {
+            "dtype": torch.bfloat16,
+            "device_map": device_map,
+            "offload_folder": str(OFFLOAD_DIR),
+        }
+        if hf_settings.TORCH_ATTN:
+            kwargs["attn_implementation"] = hf_settings.TORCH_ATTN
+
+        OFFLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        logger.info("Offload folder set to: %s", OFFLOAD_DIR.resolve())
+
+        model = AutoModelForImageTextToText.from_pretrained(
+            hf_settings.MODEL_CHECKPOINT, **kwargs
+        )
+        model = model.eval()
+        processor = AutoProcessor.from_pretrained(hf_settings.MODEL_CHECKPOINT)
+        processor.tokenizer.padding_side = "left"
+        model.processor = processor
+        return model
+
+    hf_module.load_model = _patched_load_model
+    logger.info("Patched chandra HF load_model with offload_folder support")
 
 
 class OCRService:
@@ -36,6 +92,11 @@ class OCRService:
                 "Initializing Chandra OCR with method='%s'",
                 settings.OCR_METHOD,
             )
+
+            # Patch HF model loading to support disk offloading
+            if settings.OCR_METHOD == "hf":
+                _patch_hf_load_model()
+
             self._model = InferenceManager(method=settings.OCR_METHOD)
             logger.info("Chandra OCR initialized successfully")
         return self._model
