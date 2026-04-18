@@ -1,0 +1,5 @@
+chandra-ocr
+fastapi[standard]
+uvicorn[standard]
+python-multipart
+Pillow

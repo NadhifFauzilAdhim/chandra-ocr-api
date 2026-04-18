@@ -1,0 +1,44 @@
+# ── Python ──────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# ── Virtual Environment ────────────
+venv/
+.venv/
+env/
+
+# ── Distribution / Packaging ───────
+dist/
+build/
+*.egg-info/
+*.egg
+
+# ── Environment Variables ───────────
+.env
+local.env
+
+# ── IDE ─────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── OS ──────────────────────────────
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ── Logs ────────────────────────────
+*.log
+
+# ── Model Cache ─────────────────────
+*.safetensors
+*.bin
+*.pt
+*.onnx
+
+# ── Output ──────────────────────────
+output/
