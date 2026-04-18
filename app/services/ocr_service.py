@@ -28,15 +28,18 @@ def _patch_hf_load_model() -> None:
     When the model is too large for available GPU VRAM, HuggingFace's
     device_map="auto" will offload some weights to disk, which requires
     an explicit offload_folder path.
+
+    We must patch BOTH `chandra.model.hf.load_model` AND the re-exported
+    reference at `chandra.model.load_model`, since InferenceManager uses
+    the latter (imported at module level via `from chandra.model.hf import load_model`).
     """
     try:
+        import chandra.model as model_module
         import chandra.model.hf as hf_module
     except ImportError:
         return
 
-    original_load = hf_module.load_model
-
-    @wraps(original_load)
+    @wraps(hf_module.load_model)
     def _patched_load_model():
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
@@ -51,6 +54,7 @@ def _patch_hf_load_model() -> None:
             "dtype": torch.bfloat16,
             "device_map": device_map,
             "offload_folder": str(OFFLOAD_DIR),
+            "offload_state_dict": True,
         }
         if hf_settings.TORCH_ATTN:
             kwargs["attn_implementation"] = hf_settings.TORCH_ATTN
@@ -67,8 +71,10 @@ def _patch_hf_load_model() -> None:
         model.processor = processor
         return model
 
+    # Patch both the source module AND the re-exported reference
     hf_module.load_model = _patched_load_model
-    logger.info("Patched chandra HF load_model with offload_folder support")
+    model_module.load_model = _patched_load_model
+    logger.info("Patched chandra load_model with offload_folder support")
 
 
 class OCRService:
